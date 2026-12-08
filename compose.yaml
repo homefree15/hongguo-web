@@ -35,11 +35,19 @@ services:
       # TRUST_PROXY: "1"
 
       # ---------- 播放 / 安全 ----------
-      MAX_STREAMS: "6"                     # 内置红果解密流的最大并发数
+      MAX_STREAMS: "8"                     # 内置红果解密流的最大并发数（为 4 路转码 + 直连/重试留余量）
 
       # ---------- 服务端转码 ----------
-      # 默认 libx264 软编。有 Intel/AMD 核显的 NAS 可改 qsv/vaapi 硬件编码（CPU 占用明显更低）：
-      # TRANSCODE_ENCODER: "qsv"             # x264（默认）/ qsv / vaapi / auto；不可用会自动回退 x264
+      # 默认启用 Intel QSV 硬件编码（需透传 /dev/dri；不可用时自动回退 libx264）。
+      # 非 Intel 核显（AMD/部分老 Intel）可改 vaapi；不确定用 auto（qsv→vaapi→x264）。
+      TRANSCODE_ENCODER: "qsv"
+      # 4 路 1080P 同时播放：转码槽位必须 ≥4，否则第 5 路会排队 8 秒后返回 503 BUSY。
+      TRANSCODE_MAX_CONCURRENT: "4"
+      # x264 回退时每路线程数（仅 x264 生效，QSV/VAAPI 忽略）。4 核机器每路 1 线程
+      # 实测可 4 路 1080p25 约 1.6× 实时（总约 4 核、1.2GB）；设 0 则每路按机器核数开满。
+      TRANSCODE_THREADS: "1"
+      # 软编预设；superfast 在 1080P 上比 veryfast 多约 39% 余量。
+      TRANSCODE_PRESET: "superfast"
       # VAAPI_DEVICE: "/dev/dri/renderD128"  # VAAPI 渲染节点（用 vaapi/auto 且节点不同时改）
       ALLOW_PRIVATE_MEDIA: "0"             # 1=允许 /api/media、/api/hls 代理内网地址（默认 0 拒绝，防 SSRF）
       ALLOW_PRIVATE_FETCH: "0"             # 1=允许 JS 源 fetch 与按 URL 导入源访问内网地址（默认 0 拒绝，防 SSRF）
@@ -81,13 +89,15 @@ services:
         max-size: "10m"
         max-file: "3"
 
-    # ---------- 硬件编码（可选）----------
-    # 用 qsv/vaapi 时需要把宿主机核显设备透传进容器，并按需把用户加入 video/render 组：
-    # devices:
-    #   - /dev/dri:/dev/dri
-    # group_add:
-    #   - video
-    #   - render
+    # ---------- 硬件编码（QSV / VAAPI）----------
+    # 把宿主机核显设备透传进容器；镜像内以 node 用户运行，需要补上设备所属组。
+    # /dev/dri/renderD128 的组 GID 常见为 107（Synology/Debian）；如果硬编仍回退，
+    # 用 `stat -c '%g' /dev/dri/renderD128` 查到后，在 .env 里设 DRI_RENDER_GID=<gid>。
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "video"
+      - "${DRI_RENDER_GID:-107}"
 
     # ---------- 安全加固（容器内只允许写挂载卷与 /tmp） ----------
     read_only: true

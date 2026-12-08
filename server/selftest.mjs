@@ -771,6 +771,13 @@ resetTranscodeEncoderCache();
   const x264Args = h264Args({ kind: "hevc", mp4File: "x.mp4", hasAudio: true }, { encoder: "x264" }).join(" ");
   ok(x264Args.includes("-c:v libx264") && x264Args.includes("-crf 23"), "encoder=x264 保持原软件参数");
 
+  const savedThreads = process.env.TRANSCODE_THREADS;
+  process.env.TRANSCODE_THREADS = "1";
+  const x264ThreadsArgs = h264Args({ kind: "hevc", mp4File: "x.mp4", hasAudio: true }, { encoder: "x264" }).join(" ");
+  ok(x264ThreadsArgs.includes("-threads 1"), "TRANSCODE_THREADS 限制 x264 每路线程");
+  if (savedThreads === undefined) delete process.env.TRANSCODE_THREADS;
+  else process.env.TRANSCODE_THREADS = savedThreads;
+
   process.env.TRANSCODE_ENCODER = "bogus";
   resetTranscodeEncoderCache();
   const bogus = transcodeEncoderInfo();

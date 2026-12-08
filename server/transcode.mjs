@@ -435,8 +435,15 @@ function encoderVideoArgs(enc) {
     return ["-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-qp", "23",
       "-maxrate", "2500k", "-bufsize", "5000k"];
   }
-  return ["-c:v", "libx264", "-preset", X264_PRESET, "-crf", "23", "-pix_fmt", "yuv420p",
+  // 并发 4 路 1080P 时，x264 默认会按机器核数开线程（6C/12T 上约 18 线程/路），
+  // 四路合计吃满 CPU 且每路约 770MB 内存。TRANSCODE_THREADS 可给每路限线程：
+  // 实测 4 核机器每路 1 线程即可 4 路 1080p25 约 1.6× 实时（总约 3.95 核、1.2GB）。
+  // 仅 x264 生效；QSV/VAAPI 的并行度由驱动/硬件决定，不传 -threads。
+  const x264Threads = Math.floor(Number(process.env.TRANSCODE_THREADS || 0)) || 0;
+  const args = ["-c:v", "libx264", "-preset", X264_PRESET, "-crf", "23", "-pix_fmt", "yuv420p",
     "-maxrate", "2500k", "-bufsize", "5000k"];
+  if (x264Threads > 0) args.push("-threads", String(x264Threads));
+  return args;
 }
 export function h264Args(staged, options) {
   const { vFile, aFile, hasAudio } = staged || {};

@@ -101,7 +101,7 @@ curl -s http://localhost:8787/health
 正常返回：
 
 ```json
-{"service":"hongguo-web","ok":true,"version":"0.14.39","active":"hongguo","sources":5,"accounts":true,"tokenRequired":false}
+{"service":"hongguo-web","ok":true,"version":"0.14.40","active":"hongguo","sources":5,"accounts":true,"tokenRequired":false}
 ```
 
 也可以跑仓库自带的冒烟脚本（检查健康、源列表、首页、猜你喜欢、通道探针等）：
@@ -200,7 +200,7 @@ docker run -d --name hongguo-web \
 
 不用 compose 时换端口：把 `-p 8787:8787` 和 `-e PORT=8787` 一起改成同一个端口即可。
 
-想固定版本就把镜像换成 `ghcr.io/kid941005/hongguo-web:0.14.39`（Docker Hub 上同名：`docker.io/kid941005/hongguo-web:0.14.39`）。
+想固定版本就把镜像换成 `ghcr.io/kid941005/hongguo-web:0.14.40`（Docker Hub 上同名：`docker.io/kid941005/hongguo-web:0.14.40`）。
 
 ### 镜像与标签
 
@@ -236,7 +236,7 @@ docker run -d --name hongguo-web \
 | 关闭官方 SDK 取址 | environment.HONGGUO_SDK_PLAYBACK: `"0"`（不启用 Python SDK 通道，仅走旧接口与 360P 兼容通道） |
 | 允许代理内网媒体 | environment.ALLOW_PRIVATE_MEDIA: `"1"`（默认拒绝，防 SSRF） |
 | 改时区 | environment.TZ: `"Asia/Shanghai"` |
-| 固定版本 | image 改成 `ghcr.io/kid941005/hongguo-web:0.14.39`，或 Docker Hub 的 `docker.io/kid941005/hongguo-web:0.14.39` |
+| 固定版本 | image 改成 `ghcr.io/kid941005/hongguo-web:0.14.40`，或 Docker Hub 的 `docker.io/kid941005/hongguo-web:0.14.40` |
 
 ### 基础
 
@@ -269,7 +269,7 @@ docker run -d --name hongguo-web \
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| MAX_STREAMS | 6 | 内置红果解密流最大并发数 |
+| MAX_STREAMS | 6 | 内置红果解密流最大并发数（`compose.yaml` 预置 8，为 4 路转码 + 重试留余量） |
 | ALLOW_PRIVATE_MEDIA | 空 | 1 时允许 /api/media、/api/hls 代理内网地址（默认拒绝，防 SSRF） |
 | ALLOW_PRIVATE_FETCH | 空 | 1 时允许 JS 源 fetch 与按 URL 导入源访问内网地址（默认拒绝，防 SSRF） |
 | HONGGUO_DEVICE_ID | 空 | 钉死红果播放通道的匿名设备号（10–20 位纯数字）；不设时首次注册后存 DATA_DIR/device.json 长期复用 |
@@ -296,8 +296,9 @@ docker run -d --name hongguo-web \
 | TRANSCODE_ENCODER | x264 | 视频编码器：`x264`（默认软编）/ `qsv`（Intel 核显）/ `vaapi`（AMD/Intel VAAPI）/ `auto`（qsv→vaapi→x264）。不可用会自动回退 libx264 |
 | VAAPI_DEVICE | /dev/dri/renderD128 | VAAPI 渲染节点；用 `vaapi` 或 `auto` 且机器节点不同时改这里 |
 | TRANSCODE_PRESET | superfast | x264 编码预设；默认 `superfast`（1080P 比原 `veryfast` 快约 39%，弱 NAS 上 2× 播放更不易被转码拖慢）。追求画质可设 `veryfast`，极低配可设 `ultrafast` |
+| TRANSCODE_THREADS | 0 | x264 每路线程数；0=自动（按机器核数开）。4 路 1080P 并发建议设 `1`：4 核机器实测 4 路合计约 3.95 核、1.2GB，约 1.6× 实时。仅 x264 生效，QSV/VAAPI 忽略此项 |
 | TRANSCODE_MAX_INPUT_BYTES | 100663296 | 单集转码输入上限（默认 96 MB） |
-| TRANSCODE_MAX_CONCURRENT | 2 | 同时进行的转码任务上限；槽位排满时先排队等待（见下一行），等不到才返回 503 BUSY |
+| TRANSCODE_MAX_CONCURRENT | 2 | 同时进行的转码任务上限；代码默认 2，`compose.yaml` 预置 4 以支持 4 路 1080P 同时转码。槽位排满时先排队等待（见下一行），等不到才返回 503 BUSY |
 | TRANSCODE_QUEUE_WAIT_MS | 8000 | 转码槽位排满时最长排队等待毫秒数（默认 8 秒）；设为 `0` 立即返回 503。排队能让「前一个转码刚好收尾」的请求直接接上，不必让前端降清晰度 |
 | TRANSCODE_READ_TIMEOUT_MS | 60000 | 单次读取上游的停滞超时（毫秒） |
 | TRANSCODE_JOB_TIMEOUT_MS | 600000 | 单个转码任务硬超时（毫秒，最小 60000） |
@@ -569,8 +570,8 @@ hongguo-web/
 - **直连优先不是万能**：第三方 HLS 用 XHR 拉清单/分片，源站必须回 `Access-Control-Allow-Origin`；MP4 直链虽不需要 CORS，但可能有 Referer/UA 防盗链、签名过期或 HTTPS 页面遇到 HTTP 源被混合内容拦截。任一失败都会自动回退本站代理；若源站只认特定 Referer/UA，也只有代理能播。内置红果始终走服务端（CENC 解密/转码）。
 - **直连节省的是 NAS 视频上行**：直连模式下浏览器从源站 CDN 取流，NAS 只做取址与控制；代理模式下所有视频流量都经 NAS。多人同时远程观看时，直连对上行带宽的改善最明显。
 - **需要 webview 嗅探的源（parse: 1）不可用**：本服务没有浏览器内核。
-- **同时播放上限**：内置红果解密流默认 6 路并发（MAX_STREAMS 可调）；同一集同一档位多人同时点开只取址一次。
-- **红果档位与编码**：360P 是 H.264；1080P 是 HEVC、360P–720P 中间档是 H.266/VVC，浏览器都没有解码器，只有服务端装了 ffmpeg 7.1+ 才转成 H.264 HLS（1080P 转码可用 `HONGGUO_HEVC_TRANSCODE=0` 关闭，关闭后 1080P 只给 HEVC 直连，设备不支持则回落低档）。转码默认 `-preset superfast`（可用 `TRANSCODE_PRESET` 覆盖），本机 1080P 约 12× 实时、低配 NAS 会低不少；并发多了会排队，排队等不到会返回 503 并让前端原档重试。倍速播放时前端会按倍速放大 HLS 前向缓冲，并暂停「下一集转码预热」，避免 2× 时转码抢 CPU 造成卡顿。
+- **同时播放上限**：内置红果解密流默认 6 路并发（MAX_STREAMS 可调，`compose.yaml` 预置 8）；同一集同一档位多人同时点开只取址一次。
+- **红果档位与编码**：360P 是 H.264；1080P 是 HEVC、360P–720P 中间档是 H.266/VVC，浏览器都没有解码器，只有服务端装了 ffmpeg 7.1+ 才转成 H.264 HLS（1080P 转码可用 `HONGGUO_HEVC_TRANSCODE=0` 关闭，关闭后 1080P 只给 HEVC 直连，设备不支持则回落低档）。转码默认 `-preset superfast`（可用 `TRANSCODE_PRESET` 覆盖）。1080P 25fps 实测：6C/12T 上 4 路 x264 约 4.1 核 / 3.1GB；4 核机器把 `TRANSCODE_THREADS=1` 后 4 路约 3.95 核 / 1.2GB、约 1.6× 实时。4 路以上或 N100 这类低功耗 4 核建议用 QSV。并发多了会排队，排队等不到会返回 503 并让前端原档重试。倍速播放时前端会按倍速放大 HLS 前向缓冲，并暂停「下一集转码预热」，避免 2× 时转码抢 CPU 造成卡顿。
 - **红果加密格式**：只支持 CENC（AES-128-CTR）、每样本 8 字节 IV、无 subsample、moov 前置的非分片 MP4；上游若改格式会返回 CENC_UNSUPPORTED，而不是花屏。
 - **官方取址（旧 HTTP 签名链）会被限流**：2026-11 起部分纯 HTTP 签名链路对匿名设备返回 200 空正文；本服务优先走官方 SDK v5 通道（需要 Python3 + unicorn + pycryptodome，官方镜像已内置），SDK 失败再走 currentApp 的 video_tab GET（可取 1080P）与单集 POST（720P 兜底），最后才是旧链。video_tab 的空正文不写全局冷却，仍会继续尝试单集 POST；单集与旧链的空正文 / 403 / 429 会进入冷却并回落 360P。
 - **SDK 首次取址较慢**：第一次播放要下载约 5.4MB 官方 SDK 素材到 `DATA_DIR/sdk-cache`，约多花 3–5 秒；之后每集取址 1.5–3 秒。缓存被删除后会重新下载。
@@ -590,6 +591,7 @@ hongguo-web/
 
 最新发布见 [Releases](https://github.com/kid941005/hongguo-web/releases)。main 对应 `:edge`；正式版本打 v* 标签并同时推 `:版本号` 与 `:latest`。
 
+- **v0.14.40**：4 路 1080P 并发与 QSV 运行时。`compose.yaml` / `compose.host.yaml` 预置 `MAX_STREAMS=8`、`TRANSCODE_MAX_CONCURRENT=4`，新增 `TRANSCODE_THREADS=1`（仅 x264 生效）；`Dockerfile` 在 amd64 条件安装 `intel-media-va-driver` + `libmfx-gen1.2`，修复镜像只有 libvpl 调度库、QSV/VAAPI 初始化失败回退 x264 的问题。实测 i5-11600：4 路 1080p25 x264 默认约 4.1 核（折算 1×）/ 3.1GB；x264 每路 1 线程在 4 核上 4 路约 1.6× 实时、1.2GB；QSV 四路约 3.4× 实时、折算 1× 约 1.4 核 / 1.7GB。selftest 270 assertions。
 - **v0.14.39**：播放稳定性与上游成本优化。内置红果新增「解密后落盘」缓存：完整 MP4 落在 DATA_DIR/episode-cache，后续同一集直接按 Range 从磁盘直出，不再重复取址/解密；播放器起播 3 秒后静默预热下一集，默认 30 集 / 2GB / 24h / 1 路串行，可用 EPISODE_CACHE* 调整或关闭。缓存按上游实际档位匹配，auto 预热的 1080P 文件可被 1080P 转码直接复用（实测转码清单 512ms 命中，不再回上游）。新增 POST /api/prewarm 与 metrics.episodeCache；POST /api/cache/clear 一并清理解密缓存。第三方 /api/media、/api/hls 代理按上游 origin 做 403/429/5xx 熔断（30 秒起、翻倍封顶 5 分钟、半开单探测），冷却期返回 503 + Retry-After；访问日志与首块异常按 30 秒窗口节流，HLS 分片路径归一化后合并。selftest 269 assertions；真红果预热 12,061,978 字节 / 1080p HEVC，浏览器播放 1080P 出帧、无 JS 异常。
 - **v0.14.38**：详情页视觉升级，与首页 v0.14.37 的深色电影感统一。新增详情 Hero：模糊封面背景 + 倾斜海报 + 来源 kicker + 大标题 + 集数/标签胶囊；简介默认 5 行并支持「展开 / 收起」；收藏、追更改为玻璃按钮。季表、线路、续播面板统一玻璃质感，选集区新增 EPISODES / 选集 / 线路提示与总集数徽标；桌面海报与信息左右排布，手机（≤680）改为海报 + 标题两列、简介与操作跨列，窄屏逐级缩小标题与海报。所有既有功能（选集、季切换、播放、收藏登录提示）保持。实测 1440–320 共 13 档宽度无横向溢出，320 长标题 4 行稳定，浅 / 深色正常，控制台 0 异常，selftest 241 assertions 通过。
 - **v0.14.37**：首页与列表页视觉升级，延续播放器的深色电影感与红橙氛围。首页新增「今日精选」Hero：取首页前 6 部有封面的剧轮播展示，含标题、集数/来源、三行简介、标签与「查看详情 / 换一部」，桌面右侧倾斜海报、手机隐藏海报并以模糊背景铺满；Hero 中的 6 部从网格剔除，列表计数仍按总数显示。新增列表头（频道 kicker、标题、副标题、部数胶囊），频道 chips 改为单行横向滚动；卡片改为透明容器 + 圆角海报 + 渐变遮罩 + 悬停播放键，标题更大，整卡支持键盘 Enter/Space 打开详情。分类、搜索、推荐、猜你喜欢分别显示对应标题；空态、自动加载与浅色/深色主题同步适配。实测 1280/390/320/844x390 无横向溢出，交互、换源、聚合搜索与主题切换均正常，selftest 241 assertions 通过。

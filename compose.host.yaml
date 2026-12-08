@@ -32,9 +32,18 @@ services:
       # TRUST_PROXY: "1"
 
       # ---------- 播放 / 安全 ----------
-      MAX_STREAMS: "6"
+      MAX_STREAMS: "8"                     # 为 4 路转码 + 直连/重试留余量
       ALLOW_PRIVATE_MEDIA: "0"
       ALLOW_PRIVATE_FETCH: "0"
+
+      # ---------- 服务端转码 ----------
+      # 4 路 1080P 同时播放：默认 QSV 硬编，需透传 /dev/dri（见文件末尾 devices）。
+      # 非 Intel 核显可改 vaapi，不确定用 auto（qsv→vaapi→x264）。
+      TRANSCODE_ENCODER: "qsv"
+      TRANSCODE_MAX_CONCURRENT: "4"
+      # x264 回退时每路线程数（QSV/VAAPI 忽略）；4 核机器设 1 可 4 路约 1.6× 实时。
+      TRANSCODE_THREADS: "1"
+      TRANSCODE_PRESET: "superfast"
 
       # ---------- 官方高清（SDK v5 取址，1080P/720P）----------
       HONGGUO_SDK_PLAYBACK: "1"              # 1=启用官方 SDK v5 取址（1080P/720P 全档）；0=只用旧的纯 HTTP 签名链（会退化到 360P）
@@ -76,12 +85,14 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    # ---------- 硬件编码（可选）----------
-    # devices:
-    #   - /dev/dri:/dev/dri
-    # group_add:
-    #   - video
-    #   - render
+    # ---------- 硬件编码（QSV / VAAPI）----------
+    # 透传宿主机核显；node 用户需补设备组。renderD128 常见 GID 107，
+    # 如仍回退 x264，用 stat -c '%g' /dev/dri/renderD128 查后在 .env 设 DRI_RENDER_GID。
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "video"
+      - "${DRI_RENDER_GID:-107}"
 
     security_opt:
       - no-new-privileges:true

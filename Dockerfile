@@ -4,8 +4,14 @@
 FROM node:22-trixie-slim
 
 # ffmpeg 只用于「VVC 档位服务端转码成 H.264」这一条链路，浏览器自己解不了 VVC。
+# 硬编运行时：官方 ffmpeg 已编入 h264_qsv/h264_vaapi，但 slim 镜像只带 libvpl 调度库，
+# 缺 Intel oneVPL GPU 实现（libmfx-gen1.2）和 VAAPI iHD 驱动（intel-media-va-driver），
+# 缺了它们 qsv/vaapi 会初始化失败并回退 x264。两个包只有 amd64，arm64 构建时跳过。
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg python3 python3-pip \
+ && if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+      apt-get install -y --no-install-recommends intel-media-va-driver libmfx-gen1.2; \
+    fi \
  && rm -rf /var/lib/apt/lists/*
 # 官方 SDK v5 取址（1080P/720P）用 Python + Unicorn 模拟 ARM64 摘要核；requests 负责注册/换 token。
 # Unicorn/pycryptodome 都有官方 manylinux 轮子（amd64/arm64），构建阶段装好即可，运行期只读。
